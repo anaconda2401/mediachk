@@ -1,0 +1,7 @@
+/.venv
+/bin
+test.py
+*.log
+command.md
+/videos
+__pycache__/
