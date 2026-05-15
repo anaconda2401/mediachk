@@ -10,11 +10,27 @@ console = Console()
 TEST_DIR = Path("./e2e_sandbox")
 DUMMY_FILE = TEST_DIR / "test_video.mp4"
 
-def run_cli(*args):
-    """Runs the mediachk CLI and returns the output."""
+def run_cli(*args: str) -> str:
+    """Runs the mediachk CLI and returns the combined stdout+stderr output."""
     cmd = [sys.executable, "mediachk.py"] + list(args)
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-    return result.stdout + result.stderr
+    # Force the child process to use UTF-8 throughout. Without this, rich's
+    # DownloadColumn emits Windows-1252 characters (e.g. 0x97 middle-dot) that
+    # cannot be decoded by the UTF-8 reader on the parent side.
+    # NOTE: Do NOT set TERM=dumb — it breaks Typer's is_flag argument parsing.
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["COLUMNS"] = "120"         # stable width — prevents rich auto-detection
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",          # never crash on any stray byte
+        env=env,
+    )
+    return (result.stdout or "") + (result.stderr or "")
+
+
 
 def setup_sandbox():
     """Creates a clean test directory with a dummy file."""
@@ -49,7 +65,7 @@ def cleanup():
     console.print("[dim]Sandbox cleaned up.[/dim]")
 
 def main():
-    console.print("\n[bold cyan]🚀 Starting MediaChk End-to-End Test Suite[/bold cyan]")
+    console.print("\n[bold cyan][ START ] MediaChk End-to-End Test Suite[/bold cyan]")
     setup_sandbox()
 
     output = ""
@@ -64,7 +80,7 @@ def main():
         
         db_path = TEST_DIR / ".mediachk" / "mediachk.db"
         assert db_path.exists(), "Shadow directory database was not created!"
-        console.print("[green]✔ Pass: Deep scan successfully verified the new file and created DB.[/green]")
+        console.print("[green][PASS] Deep scan successfully verified the new file and created DB.[/green]")
 
         console.print("\n[bold yellow]Test 2: Generating PAR2 Protection[/bold yellow]")
         output = run_cli("protect", str(TEST_DIR))
@@ -72,12 +88,12 @@ def main():
         
         parity_file = TEST_DIR / ".mediachk" / "parity" / "test_video.mp4.par2"
         assert parity_file.exists(), "Parity shadow file was not created!"
-        console.print("[green]✔ Pass: Parity files successfully generated in the shadow directory.[/green]")
+        console.print("[green][PASS] Parity files successfully generated in the shadow directory.[/green]")
 
         console.print("\n[bold yellow]Test 3: Fast Scan (Unchanged Data)[/bold yellow]")
         output = run_cli("scan", str(TEST_DIR), "--fast")
         assert "HEALTHY" in output, "Fast scan falsely flagged unchanged data."
-        console.print("[green]✔ Pass: Fast scan correctly trusted unchanged OS metadata.[/green]")
+        console.print("[green][PASS] Fast scan correctly trusted unchanged OS metadata.[/green]")
 
         console.print("\n[bold yellow]Test 4: Simulating Hardware Bit Rot & Detection[/bold yellow]")
         simulate_bit_rot()
@@ -87,7 +103,7 @@ def main():
         
         deep_output = run_cli("scan", str(TEST_DIR))
         assert "BIT ROT DETECTED" in deep_output, "Deep scan FAILED to catch silent bit rot!"
-        console.print("[green]✔ Pass: Deep scan successfully pierced the timestamp disguise and caught the corruption.[/green]")
+        console.print("[green][PASS] Deep scan successfully pierced the timestamp disguise and caught the corruption.[/green]")
 
         console.print("\n[bold yellow]Test 5: Recovery Engine Repair[/bold yellow]")
         output = run_cli("repair", str(TEST_DIR))
@@ -95,29 +111,30 @@ def main():
         
         backup_file = TEST_DIR / "test_video.mp4.1"
         assert not backup_file.exists(), "Recovery engine failed to delete the .1 backup file!"
-        console.print("[green]✔ Pass: File perfectly repaired using shadow parity data and cleaned up.[/green]")
+        console.print("[green][PASS] File perfectly repaired using shadow parity data and cleaned up.[/green]")
 
         console.print("\n[bold yellow]Test 6: Post-Repair Integrity Check[/bold yellow]")
         output = run_cli("scan", str(TEST_DIR))
         assert "HEALTHY" in output, "Repaired file failed the follow-up Deep Scan hash check!"
-        console.print("[green]✔ Pass: Repaired file hash completely matches the original database baseline.[/green]")
+        console.print("[green][PASS] Repaired file hash completely matches the original database baseline.[/green]")
 
     except AssertionError as e:
-        console.print(f"\n[bold red]❌ TEST FAILED:[/bold red] {e}")
+        console.print(f"\n[bold red][FAIL] TEST FAILED:[/bold red] {e}")
         console.print("[bold red]Dumping CLI Output for debugging:[/bold red]\n")
         
         if "Fast scan improperly" in str(e):
-            console.print(fast_output)
+            console.print(fast_output, markup=False)
         elif "FAILED to catch silent bit rot" in str(e):
-            console.print(deep_output)
+            console.print(deep_output, markup=False)
         else:
-            console.print(output)
+            console.print(output, markup=False)
         return
 
     finally:
         cleanup()
 
-    console.print("\n[bold green]🎉 ALL SYSTEMS GO. Architecture is rock solid![/bold green]\n")
+
+    console.print("\n[bold green][OK] ALL SYSTEMS GO. Architecture is rock solid![/bold green]\n")
 
 if __name__ == "__main__":
     main()

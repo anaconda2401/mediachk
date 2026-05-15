@@ -4,4 +4,10 @@ test.py
 *.log
 command.md
 /videos
+/videos1
 __pycache__/
+*.pyc
+.pytest_cache/
+dist/
+*.egg-info/
+/e2e_sandbox/
